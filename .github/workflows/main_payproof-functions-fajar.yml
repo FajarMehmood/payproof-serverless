@@ -74,4 +74,5 @@ jobs:
           package: ${{ env.AZURE_FUNCTIONAPP_PACKAGE_PATH }}
           publish-profile: ${{ secrets.AZUREAPPSERVICE_PUBLISHPROFILE_08FD8FB0FED54FEF91B09D5EAFA993B3 }}
           sku: 'flexconsumption'
+          remote-build: true
         
