@@ -20,19 +20,68 @@ function App() {
   const approved = payments.filter(p => p.status === 'Approved').length
   const rejected = payments.filter(p => p.status === 'Rejected').length
 
-  function updateStatus(id, status) {
+
+async function updateStatus(id, status) {
+  try {
+    const response = await fetch('/api/process-payment', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        receipt_id: id,
+        decision: status.toLowerCase()
+      })
+    })
+
+    if (!response.ok) {
+      throw new Error('Payment processing failed')
+    }
+
+    const data = await response.json()
+
     setPayments(prev =>
-      prev.map(p => p.id === id ? { ...p, status } : p)
+      prev.map(p =>
+        p.id === id ? { ...p, status: data.status === 'approved' ? 'Approved' : 'Rejected' } : p
+      )
     )
+
+    alert(`Payment ${data.status} successfully!`)
+
+  } catch (error) {
+    alert('Unable to process payment. Please try again.')
+    console.error(error)
   }
+}
 
-  function addPayment(e) {
-    e.preventDefault()
 
-    if (!sender || !amount || !transactionId) return
+
+async function addPayment(e) {
+  e.preventDefault()
+
+  if (!sender || !amount || !transactionId) return
+
+  try {
+    const response = await fetch('/api/receive-payment', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        transaction_id: transactionId,
+        amount: Number(amount),
+        sender_name: sender
+      })
+    })
+
+    if (!response.ok) {
+      throw new Error('Payment submission failed')
+    }
+
+    const data = await response.json()
 
     setPayments(prev => [{
-      id: transactionId,
+      id: data.receipt_id,
       sender,
       amount: Number(amount),
       status: 'Pending',
@@ -42,7 +91,15 @@ function App() {
     setSender('')
     setAmount('')
     setTransactionId('')
+
+    alert('Payment submitted successfully!')
+
+  } catch (error) {
+    alert('Payment submission failed. Please try again.')
+    console.error(error)
   }
+}
+
 
   return (
     <div className="app">
