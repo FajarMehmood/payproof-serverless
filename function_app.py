@@ -5,17 +5,23 @@ import os
 import uuid
 from datetime import datetime, timezone
 from azure.storage.blob import BlobServiceClient
-
+from azure.storage.queue import QueueClient
 app = func.FunctionApp(http_auth_level=func.AuthLevel.FUNCTION)
-
-
 def get_storage_client():
     connection_string = os.environ.get("PAYPROOF_STORAGE_CONNECTION_STRING")
     if not connection_string:
         raise ValueError("Storage connection string is not configured.")
     return BlobServiceClient.from_connection_string(connection_string)
 
+def get_queue_client():
+    connection_string = os.environ.get("PAYPROOF_STORAGE_CONNECTION_STRING")
+    if not connection_string:
+        raise ValueError("Storage connection string is not configured.")
 
+    return QueueClient.from_connection_string(
+        connection_string,
+        queue_name="payment-queue"
+    )
 @app.route(route="receive-payment", methods=["POST"])
 def receive_payment(req: func.HttpRequest) -> func.HttpResponse:
     try:
@@ -96,7 +102,6 @@ def payment_history(req: func.HttpRequest) -> func.HttpResponse:
             "Unable to fetch payment history.",
             status_code=500
         )
-
 @app.route(route="process-payment", methods=["POST"])
 def process_payment(req: func.HttpRequest) -> func.HttpResponse:
     try:
@@ -110,32 +115,30 @@ def process_payment(req: func.HttpRequest) -> func.HttpResponse:
                 status_code=400
             )
 
-        client = get_storage_client()
+        queue_client = get_queue_client()
 
-        source_blob = client.get_blob_client(
-            container="payment-receipts",
-            blob=f"{receipt_id}.json"
-        )
+        message = {
+            "receipt_id": receipt_id,
+            "decision": decision
+        }
 
-        receipt = json.loads(source_blob.download_blob().readall())
-        receipt["status"] = decision
-        receipt["processed_at"] = datetime.now(timezone.utc).isoformat()
-
-        destination_blob = client.get_blob_client(
-            container="processed-payments",
-            blob=f"{receipt_id}.json"
-        )
-
-        destination_blob.upload_blob(json.dumps(receipt), overwrite=True)
+        queue_client.send_message(json.dumps(message))
 
         return func.HttpResponse(
             json.dumps({
-                "message": "Receipt processed.",
+                "message": "Payment decision queued for processing.",
                 "receipt_id": receipt_id,
-                "status": decision
+                "status": "queued",
+                "decision": decision
             }),
-            status_code=200,
+            status_code=202,
             mimetype="application/json"
+        )
+
+    except Exception:
+        return func.HttpResponse(
+            "Unable to queue payment decision.",
+            status_code=500
         )
 
     except Exception:
@@ -143,3 +146,35 @@ def process_payment(req: func.HttpRequest) -> func.HttpResponse:
             "Unable to process payment receipt.",
             status_code=500
         )
+@app.queue_trigger(
+    arg_name="msg",
+    queue_name="payment-queue",
+    connection="PAYPROOF_STORAGE_CONNECTION_STRING"
+)
+def process_payment_queue(msg: func.QueueMessage):
+    data = json.loads(msg.get_body().decode("utf-8"))
+
+    receipt_id = data["receipt_id"]
+    decision = data["decision"]
+
+    client = get_storage_client()
+
+    source_blob = client.get_blob_client(
+        container="payment-receipts",
+        blob=f"{receipt_id}.json"
+    )
+
+    receipt = json.loads(source_blob.download_blob().readall())
+
+    receipt["status"] = decision
+    receipt["processed_at"] = datetime.now(timezone.utc).isoformat()
+
+    destination_blob = client.get_blob_client(
+        container="processed-payments",
+        blob=f"{receipt_id}.json"
+    )
+
+    destination_blob.upload_blob(
+        json.dumps(receipt),
+        overwrite=True
+    )
