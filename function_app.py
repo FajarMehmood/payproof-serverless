@@ -64,55 +64,34 @@ def receive_payment(req: func.HttpRequest) -> func.HttpResponse:
         )
 
 
-@app.route(route="process-payment", methods=["POST"])
-def process_payment(req: func.HttpRequest) -> func.HttpResponse:
+
+@app.route(route="payment-history", methods=["GET"])
+def payment_history(req: func.HttpRequest) -> func.HttpResponse:
     try:
-        data = req.get_json()
-        receipt_id = data.get("receipt_id")
-        decision = data.get("decision")
-
-        if not receipt_id or decision not in ["approved", "rejected"]:
-            return func.HttpResponse(
-                "Provide receipt_id and decision (approved/rejected).",
-                status_code=400
-            )
-
         client = get_storage_client()
+        payments = {}
 
-        source_blob = client.get_blob_client(
-            container="payment-receipts",
-            blob=f"{receipt_id}.json"
-        )
+        pending_container = client.get_container_client("payment-receipts")
 
-        receipt = json.loads(source_blob.download_blob().readall())
+        for blob in pending_container.list_blobs():
+            blob_client = pending_container.get_blob_client(blob.name)
+            receipt = json.loads(blob_client.download_blob().readall())
+            payments[receipt["receipt_id"]] = receipt
 
-        receipt["status"] = decision
-        receipt["processed_at"] = datetime.now(timezone.utc).isoformat()
+        processed_container = client.get_container_client("processed-payments")
 
-        destination_blob = client.get_blob_client(
-            container="processed-payments",
-            blob=f"{receipt_id}.json"
-        )
-        destination_blob.upload_blob(json.dumps(receipt), overwrite=True)
+        for blob in processed_container.list_blobs():
+            blob_client = processed_container.get_blob_client(blob.name)
+            receipt = json.loads(blob_client.download_blob().readall())
+            payments[receipt["receipt_id"]] = receipt
 
         return func.HttpResponse(
-            json.dumps({
-                "message": "Receipt processed.",
-                "receipt_id": receipt_id,
-                "status": decision
-            }),
+            json.dumps(list(payments.values())),
             status_code=200,
             mimetype="application/json"
         )
 
     except Exception:
-        return func.HttpResponse(
-            "Unable to process payment receipt.",
-            status_code=500
-        )
-
-@app.route(route="payment-history", methods=["GET"])
-  except Exception:
         return func.HttpResponse(
             "Unable to fetch payment history.",
             status_code=500
