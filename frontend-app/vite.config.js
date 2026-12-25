@@ -14,9 +14,15 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           secure: true,
           rewrite: (path) => {
-            const key = path.includes('receive-payment')
-              ? env.RECEIVE_PAYMENT_KEY
-              : env.PROCESS_PAYMENT_KEY
+            let key
+
+            if (path.includes('receive-payment')) {
+              key = env.RECEIVE_PAYMENT_KEY
+            } else if (path.includes('process-payment')) {
+              key = env.PROCESS_PAYMENT_KEY
+            } else if (path.includes('payment-history')) {
+              key = env.PAYMENT_HISTORY_KEY
+            }
 
             return `${path}?code=${key}`
           },

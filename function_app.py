@@ -112,35 +112,7 @@ def process_payment(req: func.HttpRequest) -> func.HttpResponse:
         )
 
 @app.route(route="payment-history", methods=["GET"])
-def payment_history(req: func.HttpRequest) -> func.HttpResponse:
-    try:
-        client = get_storage_client()
-
-        payments = []
-
-        # Fetch pending receipts
-        pending_container = client.get_container_client("payment-receipts")
-
-        for blob in pending_container.list_blobs():
-            blob_client = pending_container.get_blob_client(blob.name)
-            receipt = json.loads(blob_client.download_blob().readall())
-            payments.append(receipt)
-
-        # Fetch processed receipts
-        processed_container = client.get_container_client("processed-payments")
-
-        for blob in processed_container.list_blobs():
-            blob_client = processed_container.get_blob_client(blob.name)
-            receipt = json.loads(blob_client.download_blob().readall())
-            payments.append(receipt)
-
-        return func.HttpResponse(
-            json.dumps(payments),
-            status_code=200,
-            mimetype="application/json"
-        )
-
-    except Exception:
+  except Exception:
         return func.HttpResponse(
             "Unable to fetch payment history.",
             status_code=500

@@ -1,105 +1,129 @@
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import './App.css'
 
-const initialPayments = [
-  { id: 'TXN-1001', sender: 'Ali Ahmed', amount: 1500, status: 'Approved', date: 'Dec 25, 2026' },
-  { id: 'TXN-1002', sender: 'Sara Khan', amount: 2500, status: 'Pending', date: 'Dec 25, 2026' },
-  { id: 'TXN-1003', sender: 'Usman Tariq', amount: 3200, status: 'Rejected', date: 'Dec 24, 2026' },
-  { id: 'TXN-1004', sender: 'Ayesha Noor', amount: 1800, status: 'Pending', date: 'Dec 24, 2026' },
-]
-
 function App() {
-  const [payments, setPayments] = useState(initialPayments)
+  const [payments, setPayments] = useState([])
   const [sender, setSender] = useState('')
   const [amount, setAmount] = useState('')
   const [transactionId, setTransactionId] = useState('')
+  const [loading, setLoading] = useState(true)
+
+  async function fetchPayments() {
+    try {
+      setLoading(true)
+
+      const response = await fetch('/api/payment-history')
+
+      if (!response.ok) {
+        throw new Error('Unable to fetch payment history')
+      }
+
+      const data = await response.json()
+
+      // Prefer processed records over their original pending copies.
+      const uniquePayments = new Map()
+
+      data.forEach(receipt => {
+        uniquePayments.set(receipt.receipt_id, {
+          id: receipt.receipt_id,
+          transactionId: receipt.transaction_id,
+          sender: receipt.sender_name || 'Unknown',
+          amount: Number(receipt.amount),
+          status: receipt.status.charAt(0).toUpperCase() + receipt.status.slice(1),
+          date: receipt.received_at
+            ? new Date(receipt.received_at).toLocaleDateString()
+            : ''
+        })
+      })
+
+      setPayments(
+        [...uniquePayments.values()].sort(
+          (a, b) => new Date(b.date) - new Date(a.date)
+        )
+      )
+
+    } catch (error) {
+      console.error(error)
+      alert('Unable to load payment history.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    fetchPayments()
+  }, [])
 
   const total = payments.length
   const pending = payments.filter(p => p.status === 'Pending').length
   const approved = payments.filter(p => p.status === 'Approved').length
   const rejected = payments.filter(p => p.status === 'Rejected').length
 
-
-async function updateStatus(id, status) {
-  try {
-    const response = await fetch('/api/process-payment', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        receipt_id: id,
-        decision: status.toLowerCase()
+  async function updateStatus(id, status) {
+    try {
+      const response = await fetch('/api/process-payment', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          receipt_id: id,
+          decision: status.toLowerCase()
+        })
       })
-    })
 
-    if (!response.ok) {
-      throw new Error('Payment processing failed')
+      if (!response.ok) {
+        throw new Error('Payment processing failed')
+      }
+
+      const data = await response.json()
+
+      alert(`Payment ${data.status} successfully!`)
+      await fetchPayments()
+
+    } catch (error) {
+      alert('Unable to process payment. Please try again.')
+      console.error(error)
     }
-
-    const data = await response.json()
-
-    setPayments(prev =>
-      prev.map(p =>
-        p.id === id ? { ...p, status: data.status === 'approved' ? 'Approved' : 'Rejected' } : p
-      )
-    )
-
-    alert(`Payment ${data.status} successfully!`)
-
-  } catch (error) {
-    alert('Unable to process payment. Please try again.')
-    console.error(error)
   }
-}
 
+  async function addPayment(e) {
+    e.preventDefault()
 
+    if (!sender || !amount || !transactionId) return
 
-async function addPayment(e) {
-  e.preventDefault()
-
-  if (!sender || !amount || !transactionId) return
-
-  try {
-    const response = await fetch('/api/receive-payment', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        transaction_id: transactionId,
-        amount: Number(amount),
-        sender_name: sender
+    try {
+      const response = await fetch('/api/receive-payment', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          transaction_id: transactionId,
+          amount: Number(amount),
+          sender_name: sender
+        })
       })
-    })
 
-    if (!response.ok) {
-      throw new Error('Payment submission failed')
+      if (!response.ok) {
+        throw new Error('Payment submission failed')
+      }
+
+      await response.json()
+
+      setSender('')
+      setAmount('')
+      setTransactionId('')
+
+      alert('Payment submitted successfully!')
+      await fetchPayments()
+
+    } catch (error) {
+      alert('Payment submission failed. Please try again.')
+      console.error(error)
     }
-
-    const data = await response.json()
-
-    setPayments(prev => [{
-      id: data.receipt_id,
-      sender,
-      amount: Number(amount),
-      status: 'Pending',
-      date: new Date().toLocaleDateString()
-    }, ...prev])
-
-    setSender('')
-    setAmount('')
-    setTransactionId('')
-
-    alert('Payment submitted successfully!')
-
-  } catch (error) {
-    alert('Payment submission failed. Please try again.')
-    console.error(error)
   }
-}
-
 
   return (
     <div className="app">
@@ -174,28 +198,48 @@ async function addPayment(e) {
                   </tr>
                 </thead>
                 <tbody>
-                  {payments.map(payment => (
-                    <tr key={payment.id}>
-                      <td>{payment.id}</td>
-                      <td>{payment.sender}</td>
-                      <td>Rs. {payment.amount.toLocaleString()}</td>
-                      <td>
-                        <span className={`status ${payment.status.toLowerCase()}`}>
-                          {payment.status}
-                        </span>
-                      </td>
-                      <td>
-                        {payment.status === 'Pending' ? (
-                          <div className="actions">
-                            <button className="approve" onClick={() => updateStatus(payment.id, 'Approved')}>Approve</button>
-                            <button className="reject" onClick={() => updateStatus(payment.id, 'Rejected')}>Reject</button>
-                          </div>
-                        ) : (
-                          <span className="completed">Processed</span>
-                        )}
-                      </td>
+                  {loading ? (
+                    <tr>
+                      <td colSpan="5">Loading payments...</td>
                     </tr>
-                  ))}
+                  ) : payments.length === 0 ? (
+                    <tr>
+                      <td colSpan="5">No payments found.</td>
+                    </tr>
+                  ) : (
+                    payments.map(payment => (
+                      <tr key={payment.id}>
+                        <td>{payment.transactionId}</td>
+                        <td>{payment.sender}</td>
+                        <td>Rs. {payment.amount.toLocaleString()}</td>
+                        <td>
+                          <span className={`status ${payment.status.toLowerCase()}`}>
+                            {payment.status}
+                          </span>
+                        </td>
+                        <td>
+                          {payment.status === 'Pending' ? (
+                            <div className="actions">
+                              <button
+                                className="approve"
+                                onClick={() => updateStatus(payment.id, 'Approved')}
+                              >
+                                Approve
+                              </button>
+                              <button
+                                className="reject"
+                                onClick={() => updateStatus(payment.id, 'Rejected')}
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="completed">Processed</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -207,20 +251,41 @@ async function addPayment(e) {
 
             <form onSubmit={addPayment}>
               <label>Sender Name</label>
-              <input value={sender} onChange={e => setSender(e.target.value)} placeholder="Enter sender name" required />
+              <input
+                value={sender}
+                onChange={e => setSender(e.target.value)}
+                placeholder="Enter sender name"
+                required
+              />
 
               <label>Transaction ID</label>
-              <input value={transactionId} onChange={e => setTransactionId(e.target.value)} placeholder="e.g. TXN-1005" required />
+              <input
+                value={transactionId}
+                onChange={e => setTransactionId(e.target.value)}
+                placeholder="e.g. TXN-1005"
+                required
+              />
 
               <label>Amount (PKR)</label>
-              <input type="number" min="1" value={amount} onChange={e => setAmount(e.target.value)} placeholder="Enter amount" required />
+              <input
+                type="number"
+                min="1"
+                value={amount}
+                onChange={e => setAmount(e.target.value)}
+                placeholder="Enter amount"
+                required
+              />
 
-              <button className="submit-btn" type="submit">Submit Payment</button>
+              <button className="submit-btn" type="submit">
+                Submit Payment
+              </button>
             </form>
           </div>
         </section>
 
-        <footer>PayProof © 2026 · Event-Driven Serverless Payment Verification System</footer>
+        <footer>
+          PayProof © 2026 · Event-Driven Serverless Payment Verification System
+        </footer>
       </main>
     </div>
   )
