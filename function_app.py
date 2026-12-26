@@ -149,7 +149,7 @@ def process_payment(req: func.HttpRequest) -> func.HttpResponse:
 @app.queue_trigger(
     arg_name="msg",
     queue_name="payment-queue",
-    connection="PAYPROOF_STORAGE_CONNECTION_STRING"
+    connection="AzureWebJobsStorage"
 )
 def process_payment_queue(msg: func.QueueMessage):
     data = json.loads(msg.get_body().decode("utf-8"))
